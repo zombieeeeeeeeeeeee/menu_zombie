@@ -1,0 +1,268 @@
+local dui = nil
+local activeMenu = {}
+local activeIndex = 1
+
+-- ===================== MENU DATA =====================
+activeMenu = {
+    { 
+        label = 'Player', 
+        type = 'submenu', 
+        icon = '👤', 
+        submenu = {
+            { label = 'God Mode', type = 'checkbox', checked = false, onConfirm = function(state) print('God Mode: ' .. tostring(state)) end },
+            { label = 'Zombie Mode', type = 'checkbox', checked = false, onConfirm = function(state) print('Zombie Mode: ' .. tostring(state)) end },
+            { label = 'Infinite Health', type = 'checkbox', checked = true, onConfirm = function(state) print('Infinite Health: ' .. tostring(state)) end },
+            { label = 'Health', type = 'slider', min = 0, max = 100, value = 100, onConfirm = function(value) print('Health: ' .. value) end },
+            { label = 'Zombie Speed', type = 'slider', min = 0, max = 200, value = 100, onConfirm = function(value) print('Zombie Speed: ' .. value) end }
+        }
+    },
+    { 
+        label = 'Weapon', 
+        type = 'submenu', 
+        icon = '🔫', 
+        submenu = {
+            { label = 'Zombie Weapons', type = 'button', onConfirm = function() print('Zombie weapons given') end },
+            { label = 'Unlimited Ammo', type = 'checkbox', checked = false, onConfirm = function(state) print('Unlimited Ammo: ' .. tostring(state)) end },
+            { label = 'Weapon Type', type = 'scroll', options = {'Pistol', 'Shotgun', 'Rifle', 'Zombie Claw'}, selected = 1, onConfirm = function(option) print('Weapon: ' .. option) end }
+        }
+    },
+    { 
+        label = 'Vehicle', 
+        type = 'submenu', 
+        icon = '🚗', 
+        submenu = {
+            { label = 'Spawn Zombie Car', type = 'button', onConfirm = function() print('Zombie car spawned') end },
+            { label = 'Repair Vehicle', type = 'button', onConfirm = function() print('Vehicle repaired') end },
+            { label = 'Zombie Speed', type = 'slider', min = 0, max = 200, value = 100, onConfirm = function(value) print('Speed: ' .. value) end }
+        }
+    },
+    { 
+        label = 'Zombie Settings', 
+        type = 'submenu', 
+        icon = '⚙️', 
+        submenu = {
+            { label = 'Zombie Count', type = 'slider', min = 1, max = 50, value = 10, onConfirm = function(value) print('Zombie Count: ' .. value) end },
+            { label = 'Zombie Aggression', type = 'scroll', options = {'Low', 'Medium', 'High', 'Extreme'}, selected = 2, onConfirm = function(option) print('Aggression: ' .. option) end },
+            { label = 'Menu Position', type = 'scroll', options = {'Top', 'Center', 'Bottom'}, selected = 2, onConfirm = function(option) print('Position: ' .. option) end }
+        }
+    },
+    { 
+        label = 'Infection', 
+        type = 'submenu', 
+        icon = '🦠', 
+        submenu = {
+            { label = 'Start Infection', type = 'button', onConfirm = function() print('Infection started') end },
+            { label = 'Infection Speed', type = 'slider', min = 1, max = 10, value = 5, onConfirm = function(value) print('Infection Speed: ' .. value) end },
+            { label = 'Cure Zombies', type = 'button', onConfirm = function() print('Zombies cured') end }
+        }
+    }
+}
+
+-- ===================== SAFE COPY FOR DUI =====================
+local function safeMenuCopy(menu)
+    local copy = {}
+    for i, v in ipairs(menu) do
+        local item = {
+            label = v.label or "",
+            type = v.type or "",
+            icon = v.icon or ""
+        }
+
+        if v.type == "scroll" then
+            item.options = v.options or {}
+            item.selected = (v.selected or 1) - 1
+        elseif v.type == "slider" then
+            item.min = v.min or 0
+            item.max = v.max or 100
+            item.value = v.value or item.min
+        elseif v.type == "checkbox" then
+            item.checked = v.checked == true
+        elseif v.type == "submenu" and type(v.submenu) == "table" then
+            item.submenu = safeMenuCopy(v.submenu)
+        end
+        
+        copy[i] = item
+    end
+    return copy
+end
+
+-- ===================== HELPERS =====================
+local function setCurrent()
+    if dui then
+        SendDuiMessage(dui, json.encode({
+            action = 'setCurrent',
+            current = activeIndex - 1,
+            menu = safeMenuCopy(activeMenu)
+        }))
+    end
+end
+
+local function isControlJustPressed(control)
+    return IsControlJustPressed(0, control) or IsDisabledControlJustPressed(0, control)
+end
+
+local function isControlPressed(control)
+    return IsControlPressed(0, control) or IsDisabledControlPressed(0, control)
+end
+
+-- ===================== MAIN THREAD =====================
+Citizen.CreateThread(function()
+    -- إنشاء DUI في RedEngine
+    dui = CreateDui('http://localhost:5173/', 380, 500)
+    local duiHandle = GetDuiHandle(dui)
+    AddReplaceTexture('script', 'script_rt', duiHandle, 'script_rt')
+    
+    -- إرسال معلومات الإصدار والبيانات الثابتة
+    SendDuiMessage(dui, json.encode({
+        action = 'setMenuInfo',
+        title = 'Zombie Menu',
+        subtitle = 'Main Menu',
+        version = 'v1.0 [ ZOMBIE ]',
+        currentPage = 1,
+        totalPages = 5
+    }))
+
+    Wait(500)
+    setCurrent()
+
+    local showing = true
+    local nestedMenus = {}
+    nestedMenus[1] = { index = 1, menu = activeMenu }
+
+    while true do
+        if isControlJustPressed(56) then -- F9
+            showing = not showing
+            SendDuiMessage(dui, json.encode({ 
+                action = 'setVisible', 
+                visible = showing 
+            }))
+        elseif showing then
+            local activeData = activeMenu[activeIndex]
+            
+            if isControlJustPressed(187) then -- Arrow Down
+                repeat
+                    activeIndex = activeIndex + 1
+                    if activeIndex > #activeMenu then activeIndex = 1 end
+                until activeMenu[activeIndex].type ~= "divider"
+                setCurrent()
+            elseif isControlJustPressed(188) then -- Arrow Up
+                repeat
+                    activeIndex = activeIndex - 1
+                    if activeIndex < 1 then activeIndex = #activeMenu end
+                until activeMenu[activeIndex].type ~= "divider"
+                setCurrent()
+            elseif isControlJustPressed(191) then -- Enter
+                if activeData.type == 'submenu' then
+                    nestedMenus[#nestedMenus + 1] = { index = activeIndex, menu = activeMenu }
+                    activeIndex = 1
+                    activeMenu = activeData.submenu
+                    setCurrent()
+                elseif activeData.type == 'checkbox' then
+                    activeData.checked = not activeData.checked
+                    setCurrent()
+                    if activeData.onConfirm then activeData.onConfirm(activeData.checked) end
+                elseif activeData.onConfirm then
+                    if activeData.type == 'scroll' then
+                        activeData.onConfirm(activeData.options[activeData.selected or 1])
+                    elseif activeData.type == 'slider' then
+                        activeData.onConfirm(activeData.value)
+                    elseif activeData.type == 'button' then
+                        activeData.onConfirm()
+                    end
+                end
+            elseif isControlJustPressed(194) then -- Backspace
+                local lastMenu = nestedMenus[#nestedMenus]
+                if lastMenu then
+                    table.remove(nestedMenus)
+                    activeIndex = lastMenu.index
+                    activeMenu = lastMenu.menu
+                    setCurrent()
+                end
+            elseif isControlPressed(189) then -- Arrow Left
+                if activeData.type == 'scroll' then
+                    local selected = (activeData.selected or 1) - 1
+                    if selected < 1 then selected = #activeData.options end
+                    activeData.selected = selected
+                    setCurrent()
+                    if activeData.onChange then activeData.onChange(activeData.options[selected]) end
+                elseif activeData.type == 'slider' then
+                    local newValue = math.max(activeData.min or 0, (activeData.value or 0) - 1)
+                    activeData.value = newValue
+                    setCurrent()
+                    if activeData.onChange then activeData.onChange(newValue) end
+                end
+            elseif isControlPressed(190) then -- Arrow Right
+                if activeData.type == 'scroll' then
+                    local selected = (activeData.selected or 1) + 1
+                    if selected > #activeData.options then selected = 1 end
+                    activeData.selected = selected
+                    setCurrent()
+                    if activeData.onChange then activeData.onChange(activeData.options[selected]) end
+                elseif activeData.type == 'slider' then
+                    local newValue = math.min(activeData.max or 100, (activeData.value or 0) + 1)
+                    activeData.value = newValue
+                    setCurrent()
+                    if activeData.onChange then activeData.onChange(newValue) end
+                end
+            end
+        end
+        
+        Wait(0)
+    end
+end)
+
+-- دالة لاستقبال الرسائل من HTML
+RegisterDuiCallback(dui, function(message)
+    local data = json.decode(message)
+    
+    if data.action == "navigate" then
+        activeIndex = data.index + 1
+        setCurrent()
+    elseif data.action == "select" then
+        local activeData = activeMenu[activeIndex]
+        
+        if activeData.type == 'submenu' then
+            nestedMenus[#nestedMenus + 1] = { index = activeIndex, menu = activeMenu }
+            activeIndex = 1
+            activeMenu = activeData.submenu
+            setCurrent()
+        elseif activeData.type == 'checkbox' then
+            activeData.checked = not activeData.checked
+            setCurrent()
+            if activeData.onConfirm then activeData.onConfirm(activeData.checked) end
+        elseif activeData.onConfirm then
+            if activeData.type == 'scroll' then
+                activeData.onConfirm(activeData.options[activeData.selected or 1])
+            elseif activeData.type == 'slider' then
+                activeData.onConfirm(activeData.value)
+            elseif activeData.type == 'button' then
+                activeData.onConfirm()
+            end
+        end
+    elseif data.action == "back" then
+        local lastMenu = nestedMenus[#nestedMenus]
+        if lastMenu then
+            table.remove(nestedMenus)
+            activeIndex = lastMenu.index
+            activeMenu = lastMenu.menu
+            setCurrent()
+        end
+    elseif data.action == "changeValue" then
+        local activeData = activeMenu[activeIndex]
+        if activeData.type == 'scroll' then
+            local newSelected = (activeData.selected or 1) + data.direction
+            if newSelected < 1 then newSelected = #activeData.options end
+            if newSelected > #activeData.options then newSelected = 1 end
+            activeData.selected = newSelected
+            setCurrent()
+            if activeData.onChange then activeData.onChange(activeData.options[newSelected]) end
+        elseif activeData.type == 'slider' then
+            local newValue = activeData.value + data.direction
+            if newValue < activeData.min then newValue = activeData.min end
+            if newValue > activeData.max then newValue = activeData.max end
+            activeData.value = newValue
+            setCurrent()
+            if activeData.onChange then activeData.onChange(newValue) end
+        end
+    end
+end)
